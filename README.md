@@ -81,11 +81,41 @@ java  -cp "out:resources:$JFX/*" ch.epfl.rechor.gui.Main
 > When JavaFX is loaded from the *classpath*, the JVM prints an "unnamed module"
 > warning: it is harmless.
 
+## C++ rewrite of the core search
+
+`cpp/csa.cpp` is a single-threaded C++20 version of `journey/Router.java`. It reads the same
+binary timetables and returns the same Pareto fronts, with a different label structure:
+
+- **Java**: every connection walks the whole Pareto front of its arrival station.
+- **C++**: a station keeps, for each departure time, the best arrival time for 0 to 15
+  changes, cumulated over later departures. The walk becomes one lookup, and dominance is a
+  fixed 16-lane comparison that the compiler can vectorize.
+
+Measured on an Apple M3 Pro for 27 May 2025 (2,732,089 connections, 33,532 stations), median
+time to compute all journeys to one destination, on a laptop with other work running:
+
+| Destinations | Java | C++ |
+|---|---|---|
+| 100 random stations | 630 ms | 182 ms |
+| 10 large stations | 1,313 ms | 251 ms |
+
+For all 110 destinations, the hash of every (station, departure, arrival, changes) tuple is
+identical to the Java engine's. The 16 lanes cover at most 15 changes; the maximum on this
+timetable is 13.
+
+```bash
+javac -d out $(find src/ch/epfl/rechor -name '*.java' -not -path '*/gui/*') cpp/Reference.java
+java -Xmx4g -cp out Reference            # writes cpp/reference.txt
+clang++ -std=c++20 -O3 -mcpu=native -o out/csa cpp/csa.cpp
+out/csa timetable 2025-05-27 cpp/reference.txt
+```
+
 ## Repository layout
 
 ```
 src/ch/epfl/rechor/   source code (44 classes)
 test/                 JUnit test suite
+cpp/                  C++ rewrite of the core search and its check against Java
 resources/            vehicle icons (PNG) and style sheets (CSS)
 timetable/            binary timetables — one day per folder (2025-05-26 → 06-01)
 ```
