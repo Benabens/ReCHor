@@ -40,18 +40,22 @@ int main(int argc,char**argv){if(argc<4){fprintf(stderr,"usage: csa <timetable> 
  vector<Front> F(NS);vector<Lab> TL(NT);vector<Pay> TP(NT);vector<int> walk(NS);
  auto run=[&](int dst){for(auto&f:F)f.clear();memset(TL.data(),0xFF,TL.size()*sizeof(Lab));fill(walk.begin(),walk.end(),-1);
   for(u32 i=ts[dst];i<ts[dst+1];i++){auto[s,m]=tv[i];walk[s]=walk[s]<0?m:min<int>(walk[s],m);}
-  for(int i=0;i<N;i++){const Conn&k=C[i];Lab&t=TL[k.trip];Lab g;memset(&g,0xFF,sizeof g);Front&A=F[k.as];
+  for(int i=0;i<N;i++){const Conn&k=C[i];
+   // The next connections touch unrelated stations and trips: load their labels ahead of time.
+   if(i+24<N){const Conn&z=C[i+24];__builtin_prefetch(&TL[z.trip],1);__builtin_prefetch(&F[z.as]);__builtin_prefetch(&F[z.ds]);const Conn&y=C[i+10];const Front&fa=F[y.as];const Front&fd=F[y.ds];if(!fa.dep.empty()){__builtin_prefetch(&fa.dep.back());__builtin_prefetch(&fa.lab.back());}if(!fd.dep.empty()){__builtin_prefetch(&fd.dep.back());__builtin_prefetch(&fd.lab.back());}}
+   Lab&t=TL[k.trip];Front&A=F[k.as];if(t.a[K-1]==INF&&A.dep.empty()&&walk[k.as]<0)continue;Lab g;memset(&g,0xFF,sizeof g);
    int j=(int)A.dep.size()-1;while(j>=0&&A.dep[j]<(int)k.arr)j--;
    if(j>=0){memcpy(g.a+1,A.lab[j].a,2*(K-1));}
    if(walk[k.as]>=0){u16 w=k.arr+walk[k.as];for(int x=0;x<K;x++)g.a[x]=min(g.a[x],w);}
    u16 imp=0;for(int x=0;x<K;x++)imp|=g.a[x]<t.a[x]?0xFFFF:0;
-   if(imp){Pay&tp=TP[k.trip];for(int x=0;x<K;x++){tp.p[x]=g.a[x]<t.a[x]?(u32)i:tp.p[x];t.a[x]=min(t.a[x],g.a[x]);}}
+   if(imp){Pay&tp=TP[k.trip];for(int x=0;x<K;x++){tp.p[x]=g.a[x]<t.a[x]?(u32)pos[i]:tp.p[x];t.a[x]=min(t.a[x],g.a[x]);}}
    if(t.a[K-1]==INF)continue;
    Front&Q=F[k.ds];int q=(int)Q.dep.size()-1;while(q>=0&&Q.dep[q]<(int)k.dep)q--;
    if(q>=0){u16 b=0;const Lab&l=Q.lab[q];for(int x=0;x<K;x++)b|=t.a[x]<l.a[x]?0xFFFF:0;if(!b)continue;}
-   Pay np;const Pay&tp=TP[k.trip];for(int x=0;x<K;x++)np.p[x]=(u32)i<<8|(u8)(pos[tp.p[x]]-pos[i]);
+   Pay np;bool have=false;
    for(u32 e=ts[k.ds];e<ts[k.ds+1];e++){auto[s,m]=tv[e];int d=(int)k.dep-m;Front&f=F[s];int z=(int)f.dep.size()-1;while(z>=0&&f.dep[z]<d)z--;
     if(z>=0){u16 b=0;const Lab&l=f.lab[z];for(int x=0;x<K;x++)b|=t.a[x]<l.a[x]?0xFFFF:0;if(!b)continue;}
+    if(!have){have=true;const Pay&tp=TP[k.trip];u32 hi=(u32)i<<8,pi=pos[i];for(int x=0;x<K;x++)np.p[x]=hi|((tp.p[x]-pi)&255);}
     int at=z;if(z<0||f.dep[z]!=d){at=z+1;f.dep.insert(f.dep.begin()+at,(int16_t)d);if(z<0){Lab l;memset(&l,0xFF,sizeof l);f.lab.insert(f.lab.begin()+at,l);f.pay.insert(f.pay.begin()+at,Pay{});}else{Lab l=f.lab[z];Pay p=f.pay[z];f.lab.insert(f.lab.begin()+at,l);f.pay.insert(f.pay.begin()+at,p);}}
     for(int y=at;y<(int)f.dep.size();y++){Lab&l=f.lab[y];Pay&p=f.pay[y];for(int x=0;x<K;x++){p.p[x]=t.a[x]<l.a[x]?np.p[x]:p.p[x];l.a[x]=min(l.a[x],t.a[x]);}}
    }}};

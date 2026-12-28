@@ -99,6 +99,11 @@ time to compute all journeys to one destination, on a laptop with other work run
 | 100 random stations | 630 ms | 182 ms |
 | 10 large stations | 1,313 ms | 251 ms |
 
+The scan also prefetches the labels of the connections ahead, skips connections that cannot
+reach the destination, and builds the journey payload only when a label improves. This cut the
+C++ time by about a further 15 % on the random stations (157 ms to 134 ms, measured back to
+back).
+
 For all 110 destinations, the hash of every (station, departure, arrival, changes) tuple is
 identical to the Java engine's. The 16 lanes cover at most 15 changes; the maximum on this
 timetable is 13.
