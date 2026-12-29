@@ -83,7 +83,7 @@ java  -cp "out:resources:$JFX/*" ch.epfl.rechor.gui.Main
 
 ## C++ rewrite of the core search
 
-`cpp/csa.cpp` is a single-threaded C++20 version of `journey/Router.java`. It reads the same
+`cpp/csa.hpp` is a single-threaded C++20 version of `journey/Router.java`. It reads the same
 binary timetables and returns the same Pareto fronts, with a different label structure:
 
 - **Java**: every connection walks the whole Pareto front of its arrival station.
@@ -92,12 +92,12 @@ binary timetables and returns the same Pareto fronts, with a different label str
   fixed 16-lane comparison that the compiler can vectorize.
 
 Measured on an Apple M3 Pro for 27 May 2025 (2,732,089 connections, 33,532 stations), median
-time to compute all journeys to one destination, on a laptop with other work running:
+time to compute all journeys to one destination, both engines in the same `make check` run:
 
 | Destinations | Java | C++ |
 |---|---|---|
-| 100 random stations | 630 ms | 182 ms |
-| 10 large stations | 1,313 ms | 251 ms |
+| 100 random stations | 369 ms | 104 ms |
+| 10 large stations | 732 ms | 149 ms |
 
 The scan also prefetches the labels of the connections ahead, skips connections that cannot
 reach the destination, and builds the journey payload only when a label improves. This cut the
@@ -108,11 +108,18 @@ For all 110 destinations, the hash of every (station, departure, arrival, change
 identical to the Java engine's. The 16 lanes cover at most 15 changes; the maximum on this
 timetable is 13.
 
+Two levels of tests:
+
+- `make test` needs no Java and takes a few seconds. Small timetables worked out by hand (a
+  change missed by one minute, one caught exactly on time, a departure before midnight...),
+  then 300 random timetables whose fronts are compared with a slow solver written straight
+  from the definition of a journey. Runs with the address and undefined-behaviour sanitizers.
+- `make check` runs both engines on the real timetable for the 110 destinations above.
+
 ```bash
-javac -d out $(find src/ch/epfl/rechor -name '*.java' -not -path '*/gui/*') cpp/Reference.java
-java -Xmx4g -cp out Reference            # writes cpp/reference.txt
-clang++ -std=c++20 -O3 -mcpu=native -o out/csa cpp/csa.cpp
-out/csa timetable 2025-05-27 cpp/reference.txt
+cd cpp
+make test
+make check
 ```
 
 ## Repository layout
