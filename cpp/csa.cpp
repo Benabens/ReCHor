@@ -80,27 +80,53 @@ int main(int argc, char** argv) {
     for (Query q; in >> q.destination >> q.count >> q.hash >> q.ms;) queries.push_back(q);
     if (queries.size() != 110) { fprintf(stderr, "expected 110 reference queries, got %zu\n", queries.size()); return 1; }
 
+    auto matches = [&](const Query& q, const csa::Search& result) {
+        uint64_t count = 0, hash = 0;
+        for (int s = 0; s < t.stations; s++)
+            result.forEach(s, [&](const csa::Journey& j) {
+                count++;
+                hash += mix((uint64_t) s << 40 | (uint64_t) (j.dep + 240) << 20 | (uint64_t) (j.arr + 240) << 7 | j.changes);
+            });
+        return count == q.count && hash == q.hash;
+    };
+    auto now = [] { return chrono::steady_clock::now(); };
+    using Millis = chrono::duration<double, milli>;
+
     for (int i = 0; i < 3; i++) search.run(queries[i].destination);   // warm-up
     size_t identical = 0;
     vector<double> java[2], cpp[2];                                   // 10 large stations, 100 random
     for (size_t i = 0; i < queries.size(); i++) {
-        const Query& q = queries[i];
-        auto start = chrono::steady_clock::now();
-        search.run(q.destination);
-        cpp[i >= 10].push_back(chrono::duration<double, milli>(chrono::steady_clock::now() - start).count());
-        java[i >= 10].push_back(q.ms);
-
-        uint64_t count = 0, hash = 0;
-        for (int s = 0; s < t.stations; s++)
-            search.forEach(s, [&](const csa::Journey& j) {
-                count++;
-                hash += mix((uint64_t) s << 40 | (uint64_t) (j.dep + 240) << 20 | (uint64_t) (j.arr + 240) << 7 | j.changes);
-            });
-        if (count == q.count && hash == q.hash) identical++;
-        else printf("DIFF destination %d\n", q.destination);
+        auto start = now();
+        search.run(queries[i].destination);
+        cpp[i >= 10].push_back(Millis(now() - start).count());
+        java[i >= 10].push_back(queries[i].ms);
+        if (matches(queries[i], search)) identical++;
+        else printf("DIFF destination %d\n", queries[i].destination);
     }
     printf("identical %zu/%zu\n", identical, queries.size());
     stats("java large ", java[0]); stats("c++  large ", cpp[0]);
     stats("java random", java[1]); stats("c++  random", cpp[1]);
-    return identical == queries.size() ? 0 : 1;
+    bool ok = identical == queries.size();
+
+    // Throughput: the 110 queries on several threads. Checked once, then timed 5 times.
+    vector<int> destinations;
+    for (const Query& q : queries) destinations.push_back(q.destination);
+    double single = 0;
+    for (int threads : {1, 2, 4, 8}) {
+        atomic<size_t> same{0};
+        csa::runAll(t, destinations, threads, [&](size_t i, const csa::Search& s) { same += matches(queries[i], s); });
+        vector<double> perSecond;
+        for (int round = 0; round < 5; round++) {
+            auto start = now();
+            csa::runAll(t, destinations, threads, [](size_t, const csa::Search&) {});
+            perSecond.push_back(queries.size() * 1000 / Millis(now() - start).count());
+        }
+        sort(perSecond.begin(), perSecond.end());
+        double median = perSecond[2];
+        if (threads == 1) single = median;
+        printf("%d thread%s identical %zu/%zu, %.1f queries/s (%.1f to %.1f), x%.1f\n", threads, threads > 1 ? "s," : ", ",
+               same.load(), queries.size(), median, perSecond.front(), perSecond.back(), median / single);
+        ok &= same == queries.size();
+    }
+    return ok ? 0 : 1;
 }

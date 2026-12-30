@@ -175,9 +175,45 @@ int randomTimetables(int rounds) {
     return found;
 }
 
+// The same queries on 1 and 4 threads: every destination done once, with the same journeys.
+void parallel() {
+    mt19937 g(7);
+    auto pick = [&](int a, int b) { return (int) (a + g() % (b - a + 1)); };
+    constexpr int STATIONS = 40;
+    vector<vector<Stop>> trips(200);
+    for (auto& trip : trips) {
+        int time = pick(0, 600), station = pick(0, STATIONS - 1);
+        for (int i = 0; i < 8; i++) {
+            trip.push_back({station, time, time + 1});
+            time += pick(3, 15);
+            station = (station + pick(1, STATIONS - 1)) % STATIONS;
+        }
+    }
+    vector<Walk> walks;
+    for (int s = 0; s < STATIONS; s++) walks.push_back({s, s, 2});
+    csa::Timetable t = build(STATIONS, trips, walks);
+
+    vector<int> destinations;
+    for (int i = 0; i < 400; i++) destinations.push_back(i % STATIONS);
+    auto all = [&](int threads) {
+        vector<vector<Journey>> r(destinations.size());
+        csa::runAll(t, destinations, threads, [&](size_t i, const csa::Search& s) {
+            for (int from = 0; from < STATIONS; from++) s.forEach(from, [&](const Journey& j) { r[i].push_back(j); });
+        });
+        return r;
+    };
+    auto one = all(1), four = all(4);
+    for (size_t i = 0; i < one.size(); i++) expect("query " + to_string(i) + " on 4 threads", four[i], one[i]);
+    checks++;
+    if (one[0].empty()) { failures++; printf("FAIL the parallel test found no journey\n"); }
+}
+
 int main() {
     handWorked();
     int hand = checks, journeys = randomTimetables(300);
-    printf("%d hand-worked checks, %d random fronts (%d journeys), %d failures\n", hand, checks - hand, journeys, failures);
+    int fronts = checks - hand;
+    parallel();
+    printf("%d hand-worked checks, %d random fronts (%d journeys), %d parallel checks, %d failures\n",
+           hand, fronts, journeys, checks - hand - fronts, failures);
     return failures ? 1 : 0;
 }

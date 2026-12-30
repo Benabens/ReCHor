@@ -7,8 +7,10 @@
 // 16-lane comparison that the compiler vectorizes.
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 namespace csa {
@@ -181,5 +183,24 @@ public:
         return r;
     }
 };
+
+// Runs one search per destination on several threads. The timetable is shared and never written;
+// each thread owns its Search, so the only shared mutable state is the index of the next query.
+// Calls done(i, search) on the thread that computed destinations[i]: calls may overlap.
+template <class Done>
+void runAll(const Timetable& timetable, const std::vector<int>& destinations, int threads, Done done) {
+    std::atomic<size_t> next{0};
+    auto work = [&] {
+        Search search(timetable);
+        for (size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < destinations.size();) {
+            search.run(destinations[i]);
+            done(i, search);
+        }
+    };
+    std::vector<std::thread> others;
+    for (int t = 1; t < threads; t++) others.emplace_back(work);
+    work();
+    for (std::thread& t : others) t.join();
+}
 
 }  // namespace csa

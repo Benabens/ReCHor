@@ -108,13 +108,35 @@ For all 110 destinations, the hash of every (station, departure, arrival, change
 identical to the Java engine's. The 16 lanes cover at most 15 changes; the maximum on this
 timetable is 13.
 
+### Several searches at once
+
+`csa::runAll` spreads many destinations over several threads. The timetable is shared and
+never written, each thread keeps its own labels, and an atomic counter hands out the next
+destination, so there is no lock. Same 110 destinations, median of 5 rounds, on an M3 Pro
+(5 performance cores and 6 efficiency cores) in normal use:
+
+| Threads | Searches per second | Speed-up |
+|---|---|---|
+| 1 | 10.0 | 1.0 |
+| 2 | 17.5 | 1.7 |
+| 4 | 30.3 | 3.0 |
+| 8 | 37.1 | 3.7 |
+
+A single search is not faster: only the throughput grows. Results stay identical to the Java
+engine's for every number of threads.
+
+### Tests
+
 Two levels of tests:
 
 - `make test` needs no Java and takes a few seconds. Small timetables worked out by hand (a
   change missed by one minute, one caught exactly on time, a departure before midnight...),
   then 300 random timetables whose fronts are compared with a slow solver written straight
-  from the definition of a journey. Runs with the address and undefined-behaviour sanitizers.
-- `make check` runs both engines on the real timetable for the 110 destinations above.
+  from the definition of a journey. The same queries on 1 and 4 threads
+  must give the same journeys. Runs with the address, undefined-behaviour and thread
+  sanitizers.
+- `make check` runs both engines on the real timetable for the 110 destinations above, then
+  measures the throughput on 1 to 8 threads.
 
 ```bash
 cd cpp
